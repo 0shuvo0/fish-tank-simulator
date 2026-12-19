@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tank Planner – 3D planted aquarium simulator</title>
+<meta name="claude:search" content="Interactive 3D planted freshwater aquarium planner and simulator. Drag to orbit the tank, use sliders to change length, width, height, substrate depth, plants, rocks and fish, and see volume, water weight and suggested glass thickness. Similar to a fish tank size calculator or aquascape planner.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;600;800&display=swap">
+<style>
+:root{--bg1:#e9f2ec;--bg2:#b9d6cc;--panel:#f7fbf8;--ink:#10302a;--mute:#547069;--acc:#17806a;--line:#c3d9d0;--chip:#e1eee8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg1:#0b1a18;--bg2:#143a35;--panel:#0f211f;--ink:#dcefe8;--mute:#8cb0a7;--acc:#4fd6b4;--line:#244540;--chip:#173431}}
+:root[data-theme="dark"]{--bg1:#0b1a18;--bg2:#143a35;--panel:#0f211f;--ink:#dcefe8;--mute:#8cb0a7;--acc:#4fd6b4;--line:#244540;--chip:#173431}
+*,*::before,*::after{box-sizing:inherit}
+html,body{height:100%;margin:0}
+body{background:var(--panel);color:var(--ink);font-family:"Bricolage Grotesque",system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;overflow:hidden}
+#stage{position:relative;flex:1;min-height:240px;background:linear-gradient(var(--bg1),var(--bg2))}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#hint{position:absolute;left:12px;bottom:10px;font-size:13px;color:var(--mute);pointer-events:none}
+#panel{max-height:48vh;overflow-y:auto;padding:14px 16px 18px;border-top:1px solid var(--line)}
+h1{font-size:22px;font-weight:800;margin:0 0 2px;letter-spacing:-.01em}
+.sub{margin:0 0 12px;color:var(--mute);font-size:14px;line-height:1.4}
+.presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+button{font:inherit;font-size:13px;color:var(--ink);background:var(--chip);border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+select{font:inherit;font-size:13px;color:var(--ink);background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:4px 8px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.row{margin-bottom:10px}
+.row label{display:flex;justify-content:space-between;font-size:14px;margin-bottom:2px}
+.row b{font-weight:600;color:var(--acc)}
+input[type=range]{width:100%;accent-color:var(--acc);margin:0}
+.chk{display:flex;gap:16px;margin:4px 0 14px;font-size:14px}
+.chk label{display:flex;align-items:center;gap:6px}
+h2{font-size:15px;font-weight:600;margin:6px 0 6px}
+.st{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.st span{color:var(--mute)}
+.st b{font-weight:600;text-align:right}
+.note{margin:10px 0 0;font-size:13px;line-height:1.45;color:var(--mute)}
+.warn{color:#c2571a}
+@media (min-width:820px){body{flex-direction:row}#panel{order:2;width:350px;max-height:none;border-top:0;border-left:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<div id="stage"><div id="hint">Drag to orbit, scroll or pinch to zoom</div></div>
+<aside id="panel">
+<h1>Tank planner</h1>
+<p class="sub">Shape a planted freshwater tank and see what it holds and weighs.</p>
+<div class="presets" id="pre"></div>
+<div id="ctl"></div>
+<div class="row"><label for="cave">Cave tunnel<select id="cave"><option value="0">None</option><option value="-1">Left side</option><option value="1" selected>Right side</option></select></label></div>
+<div class="chk"><label><input type="checkbox" id="auto" checked> Auto-rotate</label><label><input type="checkbox" id="lit" checked> Light on</label></div>
+<h2>Plants</h2>
+<p class="note" style="margin:0 0 8px">Hairgrass carpet, vallisneria, pink rotala, red ludwigia, bacopa, anubias, amazon sword, bronze cryptocoryne, frogbit and a moss ball.</p>
+<button id="shuf">Reshuffle plants</button>
+<h2 style="margin-top:16px">Your tank</h2>
+<div id="stats"></div>
+<p class="note" id="tip"></p>
+</aside>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const V={L:18,W:9,H:9,sub:2,gap:1,pl:6,rocks:2,fish:6};
+const S=[['L','Length',12,36,1],['W','Width',6,18,.5],['H','Height',4,18,.5],['sub','Substrate depth',1,4,.25],['gap','Water gap below rim',.5,2,.25],['pl','Plant density',0,10,1],['rocks','Rocks',0,4,1],['fish','Fish (visual only)',0,20,1]];
+const DIM=['L','W','H','sub','gap'];
+let dirty=true;
+S.forEach(([k,n,mn,mx,st])=>{const d=document.createElement('div');d.className='row';d.innerHTML=`<label for="${k}">${n}<b id="v_${k}"></b></label><input type="range" id="${k}" min="${mn}" max="${mx}" step="${st}" value="${V[k]}">`;$('#ctl').appendChild(d);d.querySelector('input').oninput=e=>{V[k]=+e.target.value;dirty=true}});
+[6,8,9,12].forEach(h=>{const b=document.createElement('button');b.textContent=`18 × 9 × ${h} in`;b.onclick=()=>{V.L=18;V.W=9;V.H=h;dirty=true};$('#pre').appendChild(b)});
+function labels(){S.forEach(([k])=>{$('#v_'+k).textContent=DIM.includes(k)?`${V[k]} in · ${(V[k]*2.54).toFixed(1)} cm`:V[k];$('#'+k).value=V[k]})}
+
+const stage=$('#stage'),R=new THREE.WebGLRenderer({antialias:true,alpha:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));stage.appendChild(R.domElement);
+const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.1,500),V3=THREE.Vector3;
+sc.add(new THREE.HemisphereLight(0xffffff,0x3a5a66,.85));
+const dl=new THREE.DirectionalLight(0xfff2dc,.85);dl.position.set(10,30,12);sc.add(dl);
+const tank=new THREE.Group();sc.add(tank);
+const rng=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const topY=(x,z,id)=>V.sub+(.5-z/id)*V.sub*.8+.12*Math.sin(x*1.3)*Math.cos(z*1.7);
+let blades,bl=[],leaves,lv=[],fish=[],bar,B={},seed=7,caveSide=1,cave=null;
+const dum=new THREE.Object3D(),dm2=new THREE.Object3D();dm2.rotation.order='YXZ';
+
+function build(){
+ while(tank.children.length){tank.children.pop().traverse(x=>{if(x.geometry)x.geometry.dispose()})}
+ const {L,W,H,sub,gap}=V,iw=L-.3,id=W-.3,wh=H-gap,r=rng(seed),add=m=>(tank.add(m),m);
+ const stand=add(new THREE.Mesh(new THREE.BoxGeometry(L+3,1,W+3),new THREE.MeshStandardMaterial({color:0x7a5c42,roughness:.8})));stand.position.y=-.5;
+ const sg=new THREE.BoxGeometry(iw,sub,id,24,1,12);sg.translate(0,sub/2,0);
+ const p=sg.attributes.position;
+ for(let i=0;i<p.count;i++)if(p.getY(i)>sub/2+1e-4)p.setY(i,topY(p.getX(i),p.getZ(i),id));
+ sg.computeVertexNormals();
+ add(new THREE.Mesh(sg,new THREE.MeshStandardMaterial({color:0x4a3a2e,roughness:1,flatShading:true})));
+ const cap=Math.max(.5,wh-sub),n=V.pl*60,cl=new THREE.Color();
+ /* cave: an arched rock tunnel running front to back */
+ const cr=Math.max(.8,Math.min(1.9,cap*.35,id*.22)),cln=id*.6;
+ cave=caveSide?{x:caveSide*(iw/2-cr-.9),z:-id*.04,hx:cr+.6,hz:cln/2+.4,h:cr*1.6}:null;
+ const inCave=(x,z)=>cave&&Math.abs(x-cave.x)<cave.hx&&Math.abs(z-cave.z)<cave.hz;
+ if(cave){
+  const g=new THREE.CylinderGeometry(cr,cr,cln,18,5,true,Math.PI/2,Math.PI).rotateX(Math.PI/2),p=g.attributes.position;
+  for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i);p.setXYZ(i,x+.14*Math.sin(y*4+z*3),y+.12*Math.sin(x*3+z*2.5)*(y/cr),z+.12*Math.sin(x*3.3+y*2))}
+  g.computeVertexNormals();
+  const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:0x6f6a64,roughness:1,flatShading:true,side:THREE.DoubleSide}));
+  m.position.set(cave.x,topY(cave.x,cave.z,id)-.35,cave.z);add(m);
+  for(let k=0;k<3;k++){
+   const rr=.4+r()*.5,rx=cave.x+(r()-.5)*cr*2.6,rz=cave.z+(k%2?1:-1)*(cln/2+rr*.3);
+   const q=new THREE.Mesh(new THREE.DodecahedronGeometry(rr,0),new THREE.MeshStandardMaterial({color:0x6a665f,roughness:1,flatShading:true}));
+   q.position.set(rx,topY(rx,rz,id)+rr*.2,rz);q.rotation.set(r()*3,r()*3,0);add(q);
+  }
+ }
+ /* grass and stem plants: hue range, saturation, lightness, depth zone (0 front, 1 back), height share, width, share of plants */
+ const SP=[
+  {h:[.27,.3],s:.6,l:.34,t:[0,.25],hf:[.12,.3],w:.7,k:.25},
+  {h:[.31,.34],s:.55,l:.3,t:[.55,1],hf:[.7,1],w:1.1,k:.15},
+  {h:[.96,.99],s:.7,l:.5,t:[.4,.9],hf:[.45,.75],w:.8,k:.2},
+  {h:[.04,.07],s:.75,l:.42,t:[.4,.9],hf:[.4,.7],w:.8,k:.15},
+  {h:[.2,.23],s:.6,l:.5,t:[.3,.8],hf:[.35,.65],w:.8,k:.25}
+ ];
+ blades=new THREE.InstancedMesh(new THREE.ConeGeometry(.07,1,4).translate(0,.5,0),new THREE.MeshStandardMaterial({roughness:.7}),n+8);
+ bl=[];
+ SP.forEach(q=>{
+  const nb=Math.round(n*q.k),nc=Math.max(1,Math.round(nb/40)),cs=[];
+  for(let j=0;j<nc;j++)cs.push([(r()-.5)*(iw-1),(.5-(q.t[0]+r()*(q.t[1]-q.t[0])))*(id-.6)]);
+  for(let j=0;j<nb;j++){
+   const ct=cs[j%nc],x=Math.max(-iw/2+.3,Math.min(iw/2-.3,ct[0]+(r()+r()-1)*1.2)),z=Math.max(-id/2+.3,Math.min(id/2-.3,ct[1]+(r()+r()-1)*1.2)),i=bl.length;
+   if(inCave(x,z))continue;
+   bl.push({x,y:topY(x,z,id)-.1,z,h:Math.max(.5,Math.min(cap*.95,cap*(q.hf[0]+r()*(q.hf[1]-q.hf[0])))),ph:r()*6.28,s:q.w*(.7+r()*.6)});
+   cl.setHSL(q.h[0]+r()*(q.h[1]-q.h[0]),q.s+r()*.15,q.l+r()*.12);blades.setColorAt(i,cl);
+  }
+ });
+ blades.count=bl.length;if(bl.length)blades.instanceColor.needsUpdate=true;add(blades);
+ /* broad-leaf rosettes: anubias, amazon sword, cryptocoryne */
+ const LS=[
+  {h:[.3,.33],s:.55,l:.22,n:8,len:[.9,1.4],t:[.2,.6],tilt:[.5,1]},
+  {h:[.25,.28],s:.65,l:.36,n:12,len:[2.5,4.5],t:[.6,1],tilt:[.7,1.1]},
+  {h:[.05,.08],s:.5,l:.28,n:9,len:[1.2,2.2],t:[.2,.55],tilt:[.4,.9]}
+ ];
+ lv=[];const nr=Math.round(V.pl*.6);
+ leaves=new THREE.InstancedMesh(new THREE.SphereGeometry(1,8,6).scale(.22,.03,1).translate(0,0,1),new THREE.MeshStandardMaterial({roughness:.6,side:THREE.DoubleSide}),nr*12+12);
+ for(let j=0;j<nr;j++){
+  const q=LS[j%3],x=(r()-.5)*(iw-2),z=(.5-(q.t[0]+r()*(q.t[1]-q.t[0])))*(id-.6),y=topY(x,z,id)-.05;
+  if(inCave(x,z))continue;
+  for(let k=0;k<q.n;k++){
+   const i=lv.length;
+   lv.push({x,y,z,yaw:r()*6.28,tilt:q.tilt[0]+r()*(q.tilt[1]-q.tilt[0]),s:Math.min(cap*.4,(q.len[0]+r()*(q.len[1]-q.len[0]))/2),ph:r()*6.28});
+   cl.setHSL(q.h[0]+r()*(q.h[1]-q.h[0]),q.s+r()*.1,q.l+r()*.1);leaves.setColorAt(i,cl);
+  }
+ }
+ leaves.count=lv.length;if(lv.length)leaves.instanceColor.needsUpdate=true;add(leaves);
+ /* floating plants: frogbit, with a few red ones */
+ const nf=wh>sub+1.5?V.pl*3:0;
+ const fl=new THREE.InstancedMesh(new THREE.CircleGeometry(.4,10).rotateX(-Math.PI/2),new THREE.MeshStandardMaterial({roughness:.5,side:THREE.DoubleSide}),nf+1);
+ for(let i=0;i<nf;i++){
+  const s2=.6+r()*.8,red=r()<.2;
+  dum.position.set((r()-.5)*(iw-1),wh-.03,(r()-.5)*(id-1));dum.rotation.set(0,r()*6,0);dum.scale.set(s2,1,s2);dum.updateMatrix();fl.setMatrixAt(i,dum.matrix);
+  cl.setHSL(red?.02:.25+r()*.05,.6,red?.35:.38);fl.setColorAt(i,cl);
+ }
+ fl.count=nf;if(nf)fl.instanceColor.needsUpdate=true;add(fl);
+ /* marimo moss ball */
+ if(V.pl>2){const m=new THREE.Mesh(new THREE.SphereGeometry(.7,12,8),new THREE.MeshStandardMaterial({color:0x2f6b2a,roughness:1,flatShading:true})),mx=-(caveSide||-1)*iw*.2+(r()-.5)*iw*.3,mz=id*.25;m.position.set(mx,topY(mx,mz,id)+.5,mz);add(m)}
+ for(let i=0;i<V.rocks;i++){
+  const rr=1+r()*Math.min(1.8,cap*.3),x=(r()-.5)*iw*.6,z=(r()-.5)*id*.5;
+  const m=new THREE.Mesh(new THREE.DodecahedronGeometry(rr,0),new THREE.MeshStandardMaterial({color:0x777b7f,roughness:.95,flatShading:true}));
+  m.scale.set(1.2,.7,.9);m.position.set(x,topY(x,z,id)+rr*.3,z);m.rotation.y=r()*6;add(m);
+ }
+ const y0=sub*1.8+.6;B={bx:iw/2-.7,bz:id/2-.5,y0,y1:Math.max(y0+.1,wh-.5)};
+ fish=[];const cols=[0xff7a3d,0x4fc3f7,0xf44336,0xffd54f];
+ for(let i=0;i<V.fish;i++){
+  const g=new THREE.Group(),mat=new THREE.MeshStandardMaterial({color:cols[i%4],roughness:.4});
+  const b=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),mat);b.scale.set(.5,.17,.1);g.add(b);
+  const tl=new THREE.Group();tl.position.x=-.5;const t=new THREE.Mesh(new THREE.ConeGeometry(.14,.3,4),mat);t.rotation.z=-Math.PI/2;t.position.x=-.15;tl.add(t);g.add(tl);
+  const f={g,tl,p:new V3((r()*2-1)*B.bx,B.y0+r()*(B.y1-B.y0),(r()*2-1)*B.bz),v:new V3(1,0,0),t:new V3(),sp:.5+r()*.6,ph:r()*6};
+  pick(f);add(g);fish.push(f);
+ }
+ if(wh>sub){const w=add(new THREE.Mesh(new THREE.BoxGeometry(iw,wh,id),new THREE.MeshStandardMaterial({color:0x4db6d6,transparent:true,opacity:.17,depthWrite:false})));w.position.y=wh/2;w.renderOrder=2}
+ const gl=add(new THREE.Mesh(new THREE.BoxGeometry(L,H,W),new THREE.MeshPhysicalMaterial({color:0xcfeeee,transparent:true,opacity:.1,roughness:0,side:THREE.DoubleSide,depthWrite:false})));
+ gl.position.y=H/2;gl.renderOrder=3;
+ const ed=add(new THREE.LineSegments(new THREE.EdgesGeometry(gl.geometry),new THREE.LineBasicMaterial({color:0x9fe0e0})));ed.position.y=H/2;
+ bar=add(new THREE.Mesh(new THREE.BoxGeometry(L*.8,.15,1),new THREE.MeshStandardMaterial({color:0xdddddd,emissive:0xffffff})));bar.position.y=H+2.5;
+ lights();
+}
+function pick(f){for(let k=0;k<12;k++){f.t.set((Math.random()*2-1)*B.bx,B.y0+Math.random()*(B.y1-B.y0),(Math.random()*2-1)*B.bz);const c=cave;if(!(c&&Math.abs(f.t.x-c.x)<c.hx&&Math.abs(f.t.z-c.z)<c.hz&&f.t.y<V.sub*1.8+c.h+.5))break}}
+function lights(){const on=$('#lit').checked;dl.intensity=on?.85:.2;if(bar)bar.material.emissiveIntensity=on?1:0}
+$('#lit').onchange=lights;
+$('#shuf').onclick=()=>{seed=Math.floor(Math.random()*1e6);dirty=true};
+$('#cave').onchange=e=>{caveSide=+e.target.value;dirty=true};
+
+function stats(){
+ const {L,W,H,sub,gap}=V,g=L*W*H/231,net=Math.max(0,(L-.4)*(W-.4)*(H-gap-sub*.9)/231);
+ const mm=(H<=8?4:H<=12?5:H<=16?6:8)+(L>24?1:0),t=mm/25.4;
+ const wl=net*8.34,sl=(L-.4)*(W-.4)*sub*.04,gl=(2*(L+W)*H+L*W)*t*.09,tot=wl+sl+gl,cap=Math.floor(net);
+ const ra=H/W,vd=ra<=.8?'Very shallow':ra<=1.1?'Shallow':'Standard depth';
+ const rows=[['Glass volume',`${g.toFixed(1)} gal · ${(g*3.785).toFixed(1)} L`],['Water after substrate',`${net.toFixed(1)} gal · ${(net*3.785).toFixed(1)} L`],['Total weight, filled',`${tot.toFixed(0)} lb · ${(tot*.4536).toFixed(0)} kg`],['Glass thickness (rimless)',`${mm} mm or more`],['Footprint',`${(L*W).toFixed(0)} sq in`],['Height to width',`${ra.toFixed(2)} · ${vd}`],['Small fish (about 1 in)',`up to ${cap}`]];
+ $('#stats').innerHTML=rows.map(([a,b])=>`<div class="st"><span>${a}</span><b>${b}</b></div>`).join('');
+ const tip=H>12?'Taller than 12 in needs stronger light or CO₂ to keep a carpet alive.':H<=8?'Low and wide: light reaches the carpet easily, so a modest light and no CO₂ can work.':'A good middle: moderate light grows most beginner-friendly plants.';
+ $('#tip').innerHTML=tip+(V.fish>cap?` <span class="warn">${V.fish} fish is above the 1 in per gallon guide for this size.</span>`:'');
+}
+
+let az=.5,el=.3,zoom=1;const P=new Map(),cv=R.domElement;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);P.set(e.pointerId,[e.clientX,e.clientY])});
+const up=e=>P.delete(e.pointerId);cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('pointermove',e=>{
+ if(!P.has(e.pointerId))return;const o=P.get(e.pointerId);
+ if(P.size===1){az-=(e.clientX-o[0])*.008;el=Math.max(.02,Math.min(1.45,el+(e.clientY-o[1])*.008))}
+ else if(P.size===2){const q=[...P.entries()].find(([k])=>k!==e.pointerId)[1];const d0=Math.hypot(o[0]-q[0],o[1]-q[1]),d1=Math.hypot(e.clientX-q[0],e.clientY-q[1]);if(d1>0)zoom=Math.max(.4,Math.min(2.5,zoom*d0/d1))}
+ P.set(e.pointerId,[e.clientX,e.clientY]);
+});
+cv.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(.4,Math.min(2.5,zoom*(1+e.deltaY*.001)))},{passive:false});
+new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()}).observe(stage);
+
+const clock=new THREE.Clock();
+function loop(){
+ requestAnimationFrame(loop);
+ if(dirty){labels();build();stats();dirty=false}
+ const dt=Math.min(clock.getDelta(),.05),t=clock.elapsedTime;
+ if($('#auto').checked&&!P.size)az+=dt*.15;
+ const rad=Math.hypot(V.L,V.W,V.H)*1.9*zoom,ty=V.H*.45;
+ cam.position.set(rad*Math.cos(el)*Math.sin(az),ty+rad*Math.sin(el),rad*Math.cos(el)*Math.cos(az));cam.lookAt(0,ty,0);
+ for(let i=0;i<bl.length;i++){const b=bl[i],sw=Math.sin(t*1.2+b.ph+b.x*.3)*.08*(b.h*.4);dum.position.set(b.x,b.y,b.z);dum.rotation.set(sw*.6,0,sw);dum.scale.set(b.s,b.h,b.s);dum.updateMatrix();blades.setMatrixAt(i,dum.matrix)}
+ if(blades)blades.instanceMatrix.needsUpdate=true;
+ for(let i=0;i<lv.length;i++){const q=lv[i];dm2.position.set(q.x,q.y,q.z);dm2.rotation.set(-(q.tilt+Math.sin(t+q.ph)*.05),q.yaw,0);dm2.scale.setScalar(q.s);dm2.updateMatrix();leaves.setMatrixAt(i,dm2.matrix)}
+ if(leaves)leaves.instanceMatrix.needsUpdate=true;
+ fish.forEach(f=>{
+  const d=f.t.clone().sub(f.p);if(d.length()<.5)pick(f);
+  d.normalize().multiplyScalar(f.sp);f.v.lerp(d,Math.min(1,dt*1.5));f.p.addScaledVector(f.v,dt);f.g.position.copy(f.p);
+  let da=-Math.atan2(f.v.z,f.v.x)-f.g.rotation.y;da=Math.atan2(Math.sin(da),Math.cos(da));f.g.rotation.y+=da*Math.min(1,dt*5);
+  f.g.rotation.z=Math.atan2(f.v.y,Math.hypot(f.v.x,f.v.z));
+  f.tl.rotation.y=Math.sin(t*10*f.sp*2+f.ph)*.5;
+ });
+ R.render(sc,cam);
+}
+loop();
+</script>
+</body>
+</html>
