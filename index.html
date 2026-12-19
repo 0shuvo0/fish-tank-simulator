@@ -77,9 +77,22 @@ const $=s=>document.querySelector(s);
 const V={L:18,W:9,H:9,sub:2,gap:1,pl:6,rocks:2,fish:6};
 const S=[['L','Length',12,36,1],['W','Width',6,18,.5],['H','Height',4,18,.5],['sub','Substrate depth',1,4,.25],['gap','Water gap below rim',.5,2,.25],['pl','Plant density',0,10,1],['rocks','Rocks',0,4,1],['fish','Fish (visual only)',0,20,1]];
 const DIM=['L','W','H','sub','gap'];
+const SETTINGS_KEY='tank-planner-settings';
+function loadSettings(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'null');
+  if(!saved||typeof saved!=='object')return {};
+  S.forEach(([k,,min,max,step])=>{
+   const value=saved[k];
+   if(typeof value==='number'&&Number.isFinite(value))V[k]=Math.min(max,Math.max(min,min+Math.round((value-min)/step)*step));
+  });
+  return saved;
+ }catch(error){console.warn('Unable to load saved tank settings.',error);return {}}
+}
+const savedSettings=loadSettings();
 let dirty=true;
-S.forEach(([k,n,mn,mx,st])=>{const d=document.createElement('div');d.className='row';d.innerHTML=`<label for="${k}">${n}<b id="v_${k}"></b></label><input type="range" id="${k}" min="${mn}" max="${mx}" step="${st}" value="${V[k]}">`;$('#ctl').appendChild(d);d.querySelector('input').oninput=e=>{V[k]=+e.target.value;dirty=true}});
-[6,8,9,12].forEach(h=>{const b=document.createElement('button');b.textContent=`18 × 9 × ${h} in`;b.onclick=()=>{V.L=18;V.W=9;V.H=h;dirty=true};$('#pre').appendChild(b)});
+S.forEach(([k,n,mn,mx,st])=>{const d=document.createElement('div');d.className='row';d.innerHTML=`<label for="${k}">${n}<b id="v_${k}"></b></label><input type="range" id="${k}" min="${mn}" max="${mx}" step="${st}" value="${V[k]}">`;$('#ctl').appendChild(d);d.querySelector('input').oninput=e=>{V[k]=+e.target.value;dirty=true;saveSettings()}});
+[6,8,9,12].forEach(h=>{const b=document.createElement('button');b.textContent=`18 × 9 × ${h} in`;b.onclick=()=>{V.L=18;V.W=9;V.H=h;dirty=true;saveSettings()};$('#pre').appendChild(b)});
 function labels(){S.forEach(([k])=>{$('#v_'+k).textContent=DIM.includes(k)?`${V[k]} in · ${(V[k]*2.54).toFixed(1)} cm`:V[k];$('#'+k).value=V[k]})}
 
 const stage=$('#stage'),R=new THREE.WebGLRenderer({antialias:true,alpha:true});
@@ -90,7 +103,15 @@ const dl=new THREE.DirectionalLight(0xfff2dc,.85);dl.position.set(10,30,12);sc.a
 const tank=new THREE.Group();sc.add(tank);
 const rng=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 const topY=(x,z,id)=>V.sub+(.5-z/id)*V.sub*.8+.12*Math.sin(x*1.3)*Math.cos(z*1.7);
-let blades,bl=[],leaves,lv=[],fish=[],bar,B={},seed=7,caveSide=1,cave=null;
+let blades,bl=[],leaves,lv=[],fish=[],bar,B={},seed=Number.isInteger(savedSettings.seed)?savedSettings.seed:7,caveSide=[-1,0,1].includes(Number(savedSettings.caveSide))?Number(savedSettings.caveSide):1,cave=null;
+$('#cave').value=String(caveSide);
+if(typeof savedSettings.auto==='boolean')$('#auto').checked=savedSettings.auto;
+if(typeof savedSettings.lit==='boolean')$('#lit').checked=savedSettings.lit;
+function saveSettings(){
+ try{
+  localStorage.setItem(SETTINGS_KEY,JSON.stringify({...V,caveSide,auto:$('#auto').checked,lit:$('#lit').checked,seed}));
+ }catch(error){console.warn('Unable to save tank settings.',error)}
+}
 const dum=new THREE.Object3D(),dm2=new THREE.Object3D();dm2.rotation.order='YXZ';
 
 function build(){
@@ -192,9 +213,10 @@ function build(){
 }
 function pick(f){for(let k=0;k<12;k++){f.t.set((Math.random()*2-1)*B.bx,B.y0+Math.random()*(B.y1-B.y0),(Math.random()*2-1)*B.bz);const c=cave;if(!(c&&Math.abs(f.t.x-c.x)<c.hx&&Math.abs(f.t.z-c.z)<c.hz&&f.t.y<V.sub*1.8+c.h+.5))break}}
 function lights(){const on=$('#lit').checked;dl.intensity=on?.85:.2;if(bar)bar.material.emissiveIntensity=on?1:0}
-$('#lit').onchange=lights;
-$('#shuf').onclick=()=>{seed=Math.floor(Math.random()*1e6);dirty=true};
-$('#cave').onchange=e=>{caveSide=+e.target.value;dirty=true};
+$('#lit').onchange=()=>{lights();saveSettings()};
+$('#auto').onchange=saveSettings;
+$('#shuf').onclick=()=>{seed=Math.floor(Math.random()*1e6);dirty=true;saveSettings()};
+$('#cave').onchange=e=>{caveSide=+e.target.value;dirty=true;saveSettings()};
 
 function stats(){
  const {L,W,H,sub,gap}=V,g=L*W*H/231,net=Math.max(0,(L-.4)*(W-.4)*(H-gap-sub*.9)/231);
